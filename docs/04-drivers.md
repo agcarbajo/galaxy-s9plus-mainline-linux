@@ -192,8 +192,32 @@ interface; the phone is `172.16.42.1` and serves DHCP to the host.
 ## MUIC -- src/soc/s9p-max77705-muic.c
 
 TWRP resets the MAX77705, which leaves the charger input limit at 375 mA --
-low enough that the phone discharges while plugged into a PC. This driver and
-the `s9p-touch-power` boot service put it back to 500 mA.
+low enough that the phone discharges while plugged into a PC. The limit is
+set by `s9p-charger`, below.
+
+## Charger input limit -- device/base/usr/local/sbin/s9p-charger
+
+A service of the image reads what the MAX77705's USB-C controller detected
+and sets the input limit and the battery's charge current:
+
+| Supply | Detected by | Input | Battery |
+|---|---|---|---|
+| PC port | BC1.2 type 1 | 0.5 A | 450 mA |
+| charging port, wall charger | BC1.2 type 2, 3 | 1.5 A | 900 mA |
+| Type-C source, Rp 1.5 A / 3 A | CC | 1.5 / 3 A | 900 / 1500 mA |
+
+The higher of the two detections wins: a wall charger with a USB-A socket
+always advertises 0.5 A on CC, which is all `s9p-usbc` looks at. The charger
+driver lowers the limit when the supply sags (AICL) and never raises it, so
+the service sets a lowered limit again, after 10 s and then at intervals that
+double up to 10 minutes.
+
+`s9p-charger status` prints the detection and the limits. For a supply that
+is not recognised, put `INPUT_LIMIT_MA=1500` in `/etc/default/s9p-charger`
+and restart the service.
+
+It replaces `s9p-touch-power`, which wrote 500 mA whatever was connected; see
+[06-known-issues.md](06-known-issues.md).
 
 ## Charger (charge stop) -- src/soc/max77705_charger.c
 

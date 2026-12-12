@@ -98,7 +98,7 @@ system ([`image/common/README.md`](../image/common/README.md)), and
 |---|---|
 | `usb-gadget` + `usb-gadget.service` | USB serial console (ACM) and network (NCM, ECM/RNDIS as fallbacks) |
 | `NetworkManager/…/usb0.nmconnection` | the phone's side of the USB network |
-| `s9p-touch-power` + service | lifts the charger input limit from 375 mA (what TWRP leaves) to 500 mA. The touch rails and the GPU rail are set by the kernel (`s9p-acpm`, `s9p-g3d`) |
+| `s9p-charger` + service | sets the charger input limit for the connected supply: 0.5 A on a PC port, 1.5 A on a wall charger, up to 3 A on Type-C (see [04-drivers.md](04-drivers.md)). The touch rails and the GPU rail are set by the kernel (`s9p-acpm`, `s9p-g3d`) |
 | `s9p-stability` + service | keeps the idle-only voltage reductions off (see [06-known-issues.md](06-known-issues.md)) |
 | `s9p-wifi-guard` + service | brings Wi-Fi back after NetworkManager gave up on a failed rekey |
 | `hciattach-bcm4361.service` + `brcm/bcm4361B2_semco.hcd` | old Bluetooth attach, **installed but not enabled**: it does not work with the serdev UART; use `extras/bluetooth` |

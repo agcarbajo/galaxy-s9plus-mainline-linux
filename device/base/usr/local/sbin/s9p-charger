@@ -1,0 +1,154 @@
+#!/usr/bin/python3
+"""Set the charger's input limit to what the connected supply can deliver.
+
+Nothing in the kernel does this for every supply: the bootloader or TWRP
+leaves some limit behind, and s9p-usbc follows only the Type-C current on CC,
+which a wall charger with a USB-A socket (A-to-C cable) always advertises as
+0.5 A. At 500 mA (2.5 W) a phone used as a server draws slightly more than
+comes in: the battery makes up the difference, is empty after about a week on
+the charger, and the phone resets.
+
+The limit is the higher of the two things the MAX77705's USB-C controller
+detects by itself:
+
+    BC1.2 (D+/D-)     PC port 0.5 A; charging port or wall charger 1.5 A
+    Type-C (CC, Rp)   0.5 / 1.5 / 3 A
+
+and the battery's fast-charge current goes with it, which leaves room for
+the system. The charger driver lowers the limit when the supply's voltage
+sags (AICL) and never raises it again, and s9p-usbc may write its own value
+after a plug event: a limit found too low is set again, at growing intervals.
+
+    s9p-charger          run (s9p-charger.service)
+    s9p-charger status   print what is detected and what is set
+
+INPUT_LIMIT_MA in /etc/default/s9p-charger replaces the detected limit, for a
+supply that is not recognised.
+"""
+import ctypes
+import fcntl
+import glob
+import os
+import sys
+import time
+
+CHARGER = "/sys/class/power_supply/max77705-charger/"
+CONFIG = "/etc/default/s9p-charger"
+POLL = 5
+RETRY_MIN, RETRY_MAX = 10, 600
+
+USBC_ADDR = 0x25	# the MAX77705's USB-C controller
+BC_STATUS = 0x08	# [7] VBUS, [1:0] 1 PC port, 2 charging port, 3 charger
+CC_STATUS0 = 0x0a	# [5:4] Rp: 1 0.5 A, 2 1.5 A, 3 3 A; [2:0] 1 = sink
+I2C_RDWR = 0x0707
+I2C_M_RD = 1
+
+BC_MA = {1: 500, 2: 1500, 3: 1500}
+CC_MA = {1: 500, 2: 1500, 3: 3000}
+
+
+class Msg(ctypes.Structure):
+    _fields_ = [("addr", ctypes.c_uint16), ("flags", ctypes.c_uint16),
+                ("len", ctypes.c_uint16), ("buf", ctypes.POINTER(ctypes.c_uint8))]
+
+
+class Rdwr(ctypes.Structure):
+    _fields_ = [("msgs", ctypes.POINTER(Msg)), ("nmsgs", ctypes.c_uint32)]
+
+
+def usbc_read(reg):
+    """One status register, as a single transfer: the driver bound to the chip
+    uses the same bus. These registers have no read side effects."""
+    nodes = glob.glob(f"/sys/bus/i2c/devices/*-{USBC_ADDR:04x}")
+    if not nodes:
+        raise OSError("no MAX77705 USB-C controller")
+    bus = os.path.basename(nodes[0]).split("-")[0]
+    out, val = (ctypes.c_uint8 * 1)(reg), (ctypes.c_uint8 * 1)()
+    msgs = (Msg * 2)(Msg(USBC_ADDR, 0, 1, out), Msg(USBC_ADDR, I2C_M_RD, 1, val))
+    fd = os.open(f"/dev/i2c-{bus}", os.O_RDWR)
+    try:
+        fcntl.ioctl(fd, I2C_RDWR, Rdwr(msgs, 2))
+    finally:
+        os.close(fd)
+    return val[0]
+
+
+def supply_ma(bc, cc):
+    """Input current of the connected supply in mA; 0 without one."""
+    if not bc & 0x80 or cc & 7 == 2:	# no VBUS, or the phone is the source
+        return 0
+    return max(500, BC_MA.get(bc & 3, 0), CC_MA.get(cc >> 4 & 3, 0) if cc & 7 == 1 else 0)
+
+
+def battery_ma(input_ma):
+    return 1500 if input_ma >= 3000 else 900 if input_ma >= 1500 else 450
+
+
+def configured():
+    try:
+        with open(CONFIG) as f:
+            for line in f:
+                key, _, value = line.partition("=")
+                if key.strip() == "INPUT_LIMIT_MA" and value.strip().isdigit():
+                    return min(3000, max(100, int(value)))
+    except OSError:
+        pass
+    return 0
+
+
+def get(name):
+    with open(CHARGER + name) as f:
+        return int(f.read()) // 1000
+
+
+def put(name, ma):
+    with open(CHARGER + name, "w") as f:
+        f.write(str(ma * 1000))
+
+
+def detect():
+    bc, cc = usbc_read(BC_STATUS), usbc_read(CC_STATUS0)
+    ma = supply_ma(bc, cc)
+    return bc, cc, (configured() or ma) if ma else 0
+
+
+def status():
+    bc, cc, target = detect()
+    print(f"BC_STATUS {bc:#04x}, CC_STATUS0 {cc:#04x}: supply {target} mA")
+    print(f"input limit {get('input_current_limit')} mA, "
+          f"battery {get('constant_charge_current')} mA")
+
+
+def run():
+    last, retry, due, error = None, RETRY_MIN, 0.0, None
+    while True:
+        try:
+            _, _, target = detect()
+            now = time.monotonic()
+            if target != last:
+                last, retry, due = target, RETRY_MIN, 0.0
+            if target:
+                limit, battery = get("input_current_limit"), battery_ma(target)
+                low = limit < target or get("constant_charge_current") != battery
+                # the driver reads the limit back up to one 25 mA step high
+                if limit > target + 25 or (low and now >= due):
+                    put("input_current_limit", target)
+                    put("constant_charge_current", battery)
+                    print(f"supply {target} mA: input limit {limit} -> "
+                          f"{get('input_current_limit')} mA, battery {battery} mA", flush=True)
+                    due, retry = now + retry, min(retry * 2, RETRY_MAX)
+            error = None
+        except (OSError, ValueError) as e:
+            if str(e) != error:		# once, not every poll
+                error = str(e)
+                print(f"s9p-charger: {error}", file=sys.stderr, flush=True)
+        time.sleep(POLL)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["status"]:
+        status()
+    elif not sys.argv[1:]:
+        run()
+    else:
+        sys.exit(__doc__)

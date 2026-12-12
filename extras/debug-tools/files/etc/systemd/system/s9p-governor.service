@@ -1,6 +1,6 @@
 [Unit]
 Description=S9+ mainline port: userspace GPU steps and thermal CPU caps (s9p-governor)
-After=s9p-touch-power.service
+After=s9p-charger.service
 
 [Service]
 EnvironmentFile=-/etc/default/s9p-governor

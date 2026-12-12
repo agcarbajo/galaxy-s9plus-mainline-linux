@@ -71,6 +71,32 @@ temperatures, Wi-Fi) to `/var/log/s9p-blackbox.log`, fsync'ed. The journal
 does not keep kernel messages of a boot that hung, so after a freeze that
 file is where the last minute is.
 
+## Restarts into TWRP after some days on the charger
+
+Images up to 2026-12-12 limited the charger input to 500 mA (2.5 W) with any
+supply. A phone used as a server (Wi-Fi, containers) draws slightly more, so
+the battery went from 100 % to 0 in about a week while plugged in, the phone
+reset, and the next boot, on an empty battery, hit a UFS fatal error within
+its first seconds. The kernel panics on those, and a panic before
+`s9p-boot-ok` has run ends in TWRP.
+
+The signs: UPower's `/var/lib/upower/history-charge-*.dat` falls steadily to
+0 and `/sys/fs/pstore` in TWRP holds `UFS fatal error 0x00000804`.
+
+Fixed by `s9p-charger`. On an installed system, as root, from a checkout of
+this repository:
+
+```bash
+install -m 755 device/base/usr/local/sbin/s9p-charger /usr/local/sbin/
+install -m 644 device/base/etc/systemd/system/s9p-charger.service /etc/systemd/system/
+systemctl disable --now s9p-touch-power.service
+systemctl daemon-reload
+systemctl enable --now s9p-charger.service
+```
+
+A PC's USB port still gives only 500 mA: use a wall charger for a phone that
+stays on.
+
 ## Wi-Fi drops and never comes back
 
 A failed group rekey (`EAPOL-Key Replay Counter did not increase`) makes

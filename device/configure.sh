@@ -6,11 +6,11 @@ set -euo pipefail
 
 chmod 600 /etc/NetworkManager/system-connections/usb0.nmconnection
 
-# USB serial console and network, touch/charger power fix, the stability
+# USB serial console and network, charger input limit, the stability
 # defaults, Wi-Fi reconnect after a failed rekey. hciattach-bcm4361.service
 # stays off: the kernel is built without Bluetooth (build71.sh turns BT and
 # RFKILL off), so it could only fail and restart every 3 s.
-systemctl enable usb-gadget.service s9p-touch-power.service s9p-stability.service \
+systemctl enable usb-gadget.service s9p-charger.service s9p-stability.service \
 	s9p-wifi-guard.service serial-getty@ttyGS0.service s9p-boot-ok.timer \
 	s9p-hardware-setup.service
 

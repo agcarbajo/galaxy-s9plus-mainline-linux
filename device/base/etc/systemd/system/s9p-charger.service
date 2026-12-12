@@ -1,0 +1,14 @@
+[Unit]
+Description=S9+: charger input limit from the connected supply
+DefaultDependencies=no
+After=local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+ExecStart=/usr/local/sbin/s9p-charger
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=sysinit.target

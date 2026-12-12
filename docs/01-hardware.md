@@ -82,7 +82,7 @@ so expect that cap to cycle under sustained load.
 | Device | Bus | Driver |
 |---|---|---|
 | S6SY761 touch | `hsi2c` USI03 | upstream `s6sy761`; the DT declares `touchscreen-size-x/y = <4096>` because the firmware reports 12-bit coordinates on both axes — with the panel size there instead, every one-finger tap lands on the screen edge |
-| MAX77705 | i2c | charger + MUIC; TWRP resets it, so the port reprograms the input limit (375 mA → 500 mA) |
+| MAX77705 | i2c | charger + MUIC; TWRP resets it, so `s9p-charger` sets the input limit for the connected supply (0.5 / 1.5 / 3 A) |
 | MAX17042 | i2c | fuel gauge |
 | BCM4361 | PCIe | `brcmfmac`; RAM base `0x170000`, **INTx not MSI**, and `dma-coherent` in the DT is fatal |
 

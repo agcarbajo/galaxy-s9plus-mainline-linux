@@ -126,7 +126,7 @@ jobs:
           HOSTNAME_EXPECTED: s9plus
           # the S9+ kernel has no zram; these need the phone's hardware
           EXPECT_ZRAM: '0'
-          DEVICE_UNITS: usb-gadget.service s9p-touch-power.service s9p-stability.service
+          DEVICE_UNITS: usb-gadget.service s9p-charger.service s9p-stability.service
         run: |
           sudo apt-get install -y -qq --no-install-recommends qemu-system-arm sshpass zstd
           set -o pipefail
